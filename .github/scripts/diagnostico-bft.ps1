@@ -54,6 +54,8 @@ $install = Start-Process -FilePath $redist -ArgumentList '/quiet', '/norestart' 
 if ($install.ExitCode -notin @(0, 1638, 3010)) { throw "Instalación de Visual C++ falló: $($install.ExitCode)" }
 "Visual C++ 2010 x86: instalador verificado; código $($install.ExitCode)." | Add-Content $report
 'Observación: ejecución sin dispositivos conectados; los resultados no prueban flasheo ni seguridad.' | Add-Content $report
+& py -3 -m pip install --disable-pip-version-check 'frida==17.2.17' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo instalar la herramienta de traza.' }
 
 # The target is untrusted. It is run only on GitHub's disposable hosted runner;
 # strip CI-specific environment variables before starting it. No secrets are used.
@@ -78,6 +80,10 @@ $scanAfter = [DateTime]::UtcNow.AddSeconds(15)
 try {
     if (-not $process.Start()) { throw 'No se pudo iniciar el proceso.' }
     "PID de diagnóstico: $($process.Id)" | Add-Content $report
+    $traceOutput = Join-Path $work 'trace.txt'
+    $traceError = Join-Path $work 'trace-error.txt'
+    $traceScript = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/trace-dialog.py'
+    $tracer = Start-Process -FilePath 'py' -ArgumentList @('-3', ('"' + $traceScript + '"'), "$($process.Id)") -PassThru -RedirectStandardOutput $traceOutput -RedirectStandardError $traceError -WindowStyle Hidden
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     while ([DateTime]::UtcNow -lt $deadline -and -not $process.HasExited) {
         $pidText = [string]$process.Id
@@ -119,6 +125,15 @@ try {
     } else {
         'El proceso seguía abierto al finalizar el periodo de observación.' | Add-Content $report
         Write-Output '::notice::BFT seguía abierto al finalizar la observación.'
+    }
+    if ($tracer -and -not $tracer.HasExited) { Stop-Process -Id $tracer.Id -Force -ErrorAction SilentlyContinue }
+    if (Test-Path $traceOutput) {
+        foreach ($traceLine in Get-Content $traceOutput) {
+            if ($traceLine -match '^(Traza instalada|Traza no disponible:|Falló la instrumentación|Pila al crear diálogo:)') {
+                Write-Output ('::notice::' + $traceLine)
+                $traceLine | Add-Content $report
+            }
+        }
     }
     'Conexiones TCP remotas observadas (dirección:puerto y estado):' | Add-Content $report
     if ($connections.Count -eq 0) { 'Ninguna observada; esto no demuestra que no haya intentos o tráfico UDP.' | Add-Content $report }
