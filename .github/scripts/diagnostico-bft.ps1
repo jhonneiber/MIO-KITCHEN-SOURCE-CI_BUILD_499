@@ -71,8 +71,13 @@ try {
         Start-Sleep -Milliseconds 500
         $process.Refresh()
     }
-    if ($process.HasExited) { "El proceso terminó con código: $($process.ExitCode)" | Add-Content $report }
-    else { 'El proceso seguía abierto al finalizar el periodo de observación.' | Add-Content $report }
+    if ($process.HasExited) {
+        "El proceso terminó con código: $($process.ExitCode)" | Add-Content $report
+        Write-Output ("::notice::BFT terminó con código: $($process.ExitCode)")
+    } else {
+        'El proceso seguía abierto al finalizar el periodo de observación.' | Add-Content $report
+        Write-Output '::notice::BFT seguía abierto al finalizar la observación.'
+    }
     'Conexiones TCP remotas observadas (dirección:puerto y estado):' | Add-Content $report
     if ($connections.Count -eq 0) { 'Ninguna observada; esto no demuestra que no haya intentos o tráfico UDP.' | Add-Content $report }
     else { $connections | Sort-Object | Add-Content $report }
