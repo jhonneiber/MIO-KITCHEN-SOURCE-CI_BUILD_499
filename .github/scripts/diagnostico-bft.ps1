@@ -71,6 +71,8 @@ $process.StartInfo = $start
 $connections = [Collections.Generic.HashSet[string]]::new()
 Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/MemoryProbe.cs')
 Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/WindowProbe.cs')
+$traceReported = $false
+$traceReportAt = [DateTime]::UtcNow.AddSeconds(25)
 $windowProbeDone = $false
 $observeAfter = [DateTime]::UtcNow.AddSeconds(35)
 $afterDismiss = $false
@@ -104,6 +106,18 @@ try {
                 $refs = @([MemoryProbe]::FindReferences($process.Id, $target))
                 Write-Output ('::notice::Referencias a la cadena en el código: ' + $refs.Count)
                 foreach ($reference in $refs) { Write-Output ('::notice::' + $reference); $reference | Add-Content $report }
+            }
+        }
+        if (-not $traceReported -and [DateTime]::UtcNow -ge $traceReportAt) {
+            $traceReported = $true
+            if (Test-Path $traceOutput) {
+                $lines = @(Get-Content $traceOutput)
+                if ($lines.Count -eq 0) { Write-Output '::notice::La traza todavía no produjo resultados.' }
+                foreach ($traceLine in $lines) {
+                    if ($traceLine -match '^(Traza instalada|Traza no disponible:|Falló la instrumentación|Pila al crear diálogo:)') {
+                        Write-Output ('::notice::' + $traceLine)
+                    }
+                }
             }
         }
         if (-not $windowProbeDone -and [DateTime]::UtcNow -ge $observeAfter) {
