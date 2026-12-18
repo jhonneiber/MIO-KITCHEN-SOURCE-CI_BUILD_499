@@ -1,4 +1,5 @@
 """Trace API names and module offsets only; never capture network or user data."""
+import os
 import sys
 import time
 import frida
@@ -14,18 +15,22 @@ function frames(ctx) {
 // observed return site ServerUnit stores AL to a field. The expected bytes and
 // SHA-256-checked executable are required; no executable on disk is modified.
 const candidate = Process.getModuleByName('BestFlashTool.exe').base.add(0x913a02);
-const expectedBytes = '8b55fc884218';
-const actualBytes = Array.from(new Uint8Array(candidate.readByteArray(6))).map(x => x.toString(16).padStart(2, '0')).join('');
-if (actualBytes === expectedBytes) {
-    Interceptor.attach(candidate, { onEnter(args) {
-        const old = this.context.eax.toUInt32();
-        this.context.eax = ptr((old & 0xffffff00) | 1);
-        send({kind:'candidate_applied', old:old & 255});
-    }});
-    send({kind:'candidate_ready'});
-} else {
-    send({kind:'candidate_mismatch'});
-}
+let candidateInstalled = false;
+let attempts = 0;
+const candidateTimer = setInterval(function() {
+    if (candidateInstalled || attempts++ > 300) { clearInterval(candidateTimer); return; }
+    try {
+        const b = Array.from(new Uint8Array(candidate.readByteArray(6))).map(x => x.toString(16).padStart(2, '0')).join('');
+        if (b !== '8b55fc884218') return;
+        Interceptor.attach(candidate, { onEnter(args) {
+            const old = this.context.eax.toUInt32();
+            this.context.eax = ptr((old & 0xffffff00) | 1);
+            send({kind:'candidate_applied', old:old & 255});
+        }});
+        candidateInstalled = true;
+        send({kind:'candidate_ready'});
+    } catch (_) {}
+}, 100);
 let exceptionsReported = 0;
 const raiseException = Process.getModuleByName('kernel32.dll').getExportByName('RaiseException');
 Interceptor.attach(raiseException, { onEnter(args) {
@@ -33,11 +38,6 @@ Interceptor.attach(raiseException, { onEnter(args) {
         send({kind:'delphi_exception', frames:frames(this.context)});
     }
 }});
-const versionFunction = Process.getModuleByName('BestFlashTool.exe').base.add(0x912970);
-Interceptor.attach(versionFunction, {
-    onEnter(args) { send({kind:'function_entry'}); },
-    onLeave(retval) { send({kind:'function_return', value:retval.toUInt32() & 255}); }
-});
 const installed = {};
 function inspectSsl(module) {
     const name = module.name.toLowerCase();
@@ -87,16 +87,21 @@ const createWindow = Process.getModuleByName('user32.dll').getExportByName('Crea
 Interceptor.attach(createWindow, {onEnter(args) {
     let name = '';
     try { name = args[1].readUtf16String() || ''; } catch (_) { return; }
-    if (name.toLowerCase() === 'tmessageform') { errorDialogSeen = true; send({kind:'dialog_stack', frames:frames(this.context)}); }
+    if (name.toLowerCase() === 'tmessageform') send({kind:'dialog_stack', frames:frames(this.context)});
 }});
 send({kind:'ready'});
 '''
 
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit('PID required')
+    if len(sys.argv) != 3:
+        raise SystemExit('EXE and PID file required')
+    device = frida.get_local_device()
+    pid = None
     try:
-        session = frida.attach(int(sys.argv[1]))
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('GITHUB_', 'RUNNER_', 'ACTIONS_', 'GH_')) and k.upper() != 'CI'}
+        exe = os.path.abspath(sys.argv[1])
+        pid = device.spawn([exe], cwd=os.path.dirname(exe), env=env)
+        session = device.attach(pid)
         script = session.create_script(AGENT)
         def on_message(message, data):
             if message.get('type') == 'send':
@@ -127,13 +132,20 @@ def main():
                 print('Falló la instrumentación de diálogo', flush=True)
         script.on('message', on_message)
         script.load()
-        for _ in range(75):
+        device.resume(pid)
+        with open(sys.argv[2], 'w', encoding='ascii') as f:
+            f.write(str(pid))
+        print('Proceso iniciado para diagnóstico', flush=True)
+        for _ in range(100):
             if session.is_detached:
                 break
             time.sleep(1)
         session.detach()
     except Exception as exc:
         print('Traza no disponible: ' + type(exc).__name__, flush=True)
+        if pid is not None:
+            try: device.kill(pid)
+            except Exception: pass
 
 if __name__ == '__main__':
     main()

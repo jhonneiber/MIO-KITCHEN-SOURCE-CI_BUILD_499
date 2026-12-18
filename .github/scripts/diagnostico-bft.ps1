@@ -57,20 +57,20 @@ if ($install.ExitCode -notin @(0, 1638, 3010)) { throw "Instalación de Visual C
 & py -3 -m pip install --disable-pip-version-check 'frida==17.2.17' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo instalar la herramienta de traza.' }
 
-# The target is untrusted. It is run only on GitHub's disposable hosted runner;
-# strip CI-specific environment variables before starting it. No secrets are used.
-$start = [System.Diagnostics.ProcessStartInfo]::new()
-$start.FileName = $exe
-$start.WorkingDirectory = $app
-$start.UseShellExecute = $false
-foreach ($key in @($start.EnvironmentVariables.Keys)) {
-    if ($key -match '^(GITHUB_|RUNNER_|ACTIONS_|CI$|GH_)') { $start.EnvironmentVariables.Remove($key) }
-}
-$process = [System.Diagnostics.Process]::new()
-$process.StartInfo = $start
+# Start the untrusted target only on a disposable GitHub-hosted Windows runner.
+# Frida launches it suspended, attaches, then resumes it; no devices are connected.
 $connections = [Collections.Generic.HashSet[string]]::new()
 Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/MemoryProbe.cs')
 Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/WindowProbe.cs')
+$traceOutput = Join-Path $work 'trace.txt'
+$traceError = Join-Path $work 'trace-error.txt'
+$pidFile = Join-Path $work 'pid.txt'
+$traceScript = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/trace-dialog.py'
+$tracer = Start-Process -FilePath 'py' -ArgumentList @('-3', ('"' + $traceScript + '"'), ('"' + $exe + '"'), ('"' + $pidFile + '"')) -PassThru -RedirectStandardOutput $traceOutput -RedirectStandardError $traceError -WindowStyle Hidden
+$startDeadline = [DateTime]::UtcNow.AddSeconds(30)
+while (-not (Test-Path $pidFile) -and [DateTime]::UtcNow -lt $startDeadline -and -not $tracer.HasExited) { Start-Sleep -Milliseconds 250; $tracer.Refresh() }
+if (-not (Test-Path $pidFile)) { throw 'No se pudo iniciar BFT con la traza.' }
+$process = Get-Process -Id ([int](Get-Content -Raw $pidFile)) -ErrorAction Stop
 $traceReported = $false
 $traceReportAt = [DateTime]::UtcNow.AddSeconds(50)
 $windowProbeDone = $false
@@ -80,12 +80,7 @@ $observeResultAt = [DateTime]::MaxValue
 $memoryScanDone = $false
 $scanAfter = [DateTime]::UtcNow.AddSeconds(15)
 try {
-    if (-not $process.Start()) { throw 'No se pudo iniciar el proceso.' }
     "PID de diagnóstico: $($process.Id)" | Add-Content $report
-    $traceOutput = Join-Path $work 'trace.txt'
-    $traceError = Join-Path $work 'trace-error.txt'
-    $traceScript = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/trace-dialog.py'
-    $tracer = Start-Process -FilePath 'py' -ArgumentList @('-3', ('"' + $traceScript + '"'), "$($process.Id)") -PassThru -RedirectStandardOutput $traceOutput -RedirectStandardError $traceError -WindowStyle Hidden
     $deadline = [DateTime]::UtcNow.AddSeconds(80)
     while ([DateTime]::UtcNow -lt $deadline -and -not $process.HasExited) {
         $pidText = [string]$process.Id
