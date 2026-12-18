@@ -75,7 +75,7 @@ try {
         $pidText = [string]$process.Id
         foreach ($line in (& netstat.exe -ano -p tcp)) {
             $columns = ($line.Trim() -split '\s+')
-            if ($columns.Count -ge 5 -and $columns[0] -eq 'TCP' -and $columns[-1] -eq $pidText) {
+            if ($columns.Count -ge 5 -and $columns[0] -eq 'TCP' -and $columns[-1] -eq $pidText -and $columns[3] -ne 'LISTENING') {
                 [void]$connections.Add("$($columns[2]) $($columns[3])")
             }
         }
@@ -93,6 +93,11 @@ try {
     if ($connections.Count -eq 0) { 'Ninguna observada; esto no demuestra que no haya intentos o tráfico UDP.' | Add-Content $report }
     else { $connections | Sort-Object | Add-Content $report }
     Write-Output ('::notice::Diagnóstico completado. Conexiones TCP remotas observadas: ' + $connections.Count)
+    foreach ($remote in $connections) {
+        if ($remote -notmatch '^(127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|0\.|\[::1\])') {
+            Write-Output ('::notice::Conexión remota de BFT: ' + $remote)
+        }
+    }
 } finally {
     if ($process.Id -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
     $process.Dispose()
