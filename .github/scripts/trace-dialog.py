@@ -11,6 +11,28 @@ function frames(ctx) {
     });
 }
 const installed = {};
+function inspectSsl(module) {
+    const name = module.name.toLowerCase();
+    if (name !== 'ssleay32.dll' && name !== 'libssl-1_1.dll' && name !== 'libssl-3.dll') return;
+    const key = name + '!SSL_read';
+    if (installed[key]) return;
+    const p = module.findExportByName('SSL_read');
+    if (!p) return;
+    installed[key] = true;
+    Interceptor.attach(p, {
+        onEnter(args) { this.buffer = args[1]; },
+        onLeave(ret) {
+            const n = ret.toInt32();
+            if (n < 12) return;
+            try {
+                // Only emit an HTTP status code; never retain response body or credentials.
+                const prefix = this.buffer.readUtf8String(Math.min(n, 16));
+                const match = /^HTTP\/\d\.\d (\d{3})/.exec(prefix);
+                if (match) send({kind:'http_status', status:match[1]});
+            } catch (_) {}
+        }
+    });
+}
 const interesting = {
     'ws2_32.dll': ['connect', 'WSAConnect'],
     'wininet.dll': ['InternetOpenUrlW', 'InternetOpenUrlA', 'InternetConnectW', 'InternetConnectA', 'HttpSendRequestW', 'HttpSendRequestA'],
@@ -18,6 +40,7 @@ const interesting = {
 };
 Process.attachModuleObserver({
     onAdded(module) {
+        inspectSsl(module);
         const names = interesting[module.name.toLowerCase()];
         if (!names) return;
         names.forEach(function(name) {
@@ -54,6 +77,8 @@ def main():
                     print('Pila al crear diálogo: ' + ' | '.join(payload.get('frames', [])), flush=True)
                 elif payload.get('kind') == 'network_stack':
                     print('Pila de red ' + payload.get('name', '') + ': ' + ' | '.join(payload.get('frames', [])), flush=True)
+                elif payload.get('kind') == 'http_status':
+                    print('Estado HTTP recibido: ' + payload.get('status', ''), flush=True)
                 elif payload.get('kind') == 'ready':
                     print('Traza instalada', flush=True)
             elif message.get('type') == 'error':
