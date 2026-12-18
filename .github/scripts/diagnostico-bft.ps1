@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+trap { Write-Output ('::error::Diagnóstico detenido: ' + ($_.Exception.Message -replace '[\r\n]+', ' ')); exit 1 }
 $report = Join-Path $env:GITHUB_WORKSPACE 'diagnostico-bft.txt'
 $work = Join-Path $env:RUNNER_TEMP 'bft-diagnostico'
 $raw = Join-Path $work 'extraido'
