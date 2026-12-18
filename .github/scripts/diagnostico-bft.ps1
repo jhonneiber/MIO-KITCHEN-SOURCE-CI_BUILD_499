@@ -42,6 +42,17 @@ if ($exeHash -ne '7766489bd85d793d00c94cfbb74d916d6d4c09b86185bbe9f037972a3e09af
     throw 'El hash de BestFlashTool.exe no coincide; análisis cancelado.'
 }
 "Aplicación SHA256: $exeHash" | Add-Content $report
+# BFT is 32-bit and imports the Visual C++ 2010 runtime. Use the official
+# Microsoft installer and check both the package hash and its Authenticode signature.
+$redist = Join-Path $work 'vcredist_x86.exe'
+Invoke-WebRequest -Uri 'https://download.microsoft.com/download/1/6/5/165255E7-1014-4D0A-B094-B6A430A6BFFC/vcredist_x86.exe' -OutFile $redist
+$redistHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $redist).Hash.ToUpperInvariant()
+if ($redistHash -ne '99DCE3C841CC6028560830F7866C9CE2928C98CF3256892EF8E6CF755147B0D8') { throw 'Hash de Visual C++ 2010 incorrecto.' }
+$signature = Get-AuthenticodeSignature -LiteralPath $redist
+if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft') { throw 'Firma de Visual C++ no válida.' }
+$install = Start-Process -FilePath $redist -ArgumentList '/quiet', '/norestart' -Wait -PassThru
+if ($install.ExitCode -notin @(0, 1638, 3010)) { throw "Instalación de Visual C++ falló: $($install.ExitCode)" }
+"Visual C++ 2010 x86: instalador verificado; código $($install.ExitCode)." | Add-Content $report
 'Observación: ejecución sin dispositivos conectados; los resultados no prueban flasheo ni seguridad.' | Add-Content $report
 
 # The target is untrusted. It is run only on GitHub's disposable hosted runner;
