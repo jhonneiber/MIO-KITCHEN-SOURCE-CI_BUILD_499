@@ -10,6 +10,22 @@ function frames(ctx) {
         return m ? m.name + '+' + addr.sub(m.base) : 'unmapped';
     });
 }
+// Test only on a disposable runner, with no connected devices. At this exact
+// observed return site ServerUnit stores AL to a field. The expected bytes and
+// SHA-256-checked executable are required; no executable on disk is modified.
+const candidate = Process.getModuleByName('BestFlashTool.exe').base.add(0x913a02);
+const expectedBytes = '8b55fc884218';
+const actualBytes = Array.from(new Uint8Array(candidate.readByteArray(6))).map(x => x.toString(16).padStart(2, '0')).join('');
+if (actualBytes === expectedBytes) {
+    Interceptor.attach(candidate, { onEnter(args) {
+        const old = this.context.eax.toUInt32();
+        this.context.eax = ptr((old & 0xffffff00) | 1);
+        send({kind:'candidate_applied', old:old & 255});
+    }});
+    send({kind:'candidate_ready'});
+} else {
+    send({kind:'candidate_mismatch'});
+}
 const installed = {};
 function inspectSsl(module) {
     const name = module.name.toLowerCase();
@@ -88,6 +104,12 @@ def main():
                     print('Pila de red ' + payload.get('name', '') + ': ' + ' | '.join(payload.get('frames', [])), flush=True)
                 elif payload.get('kind') == 'http_status':
                     print('Estado HTTP recibido: ' + payload.get('status', ''), flush=True)
+                elif payload.get('kind') == 'candidate_applied':
+                    print('Prueba candidato aplicado; resultado original: ' + str(payload.get('old')), flush=True)
+                elif payload.get('kind') == 'candidate_ready':
+                    print('Prueba candidato preparada', flush=True)
+                elif payload.get('kind') == 'candidate_mismatch':
+                    print('Prueba candidato cancelada: bytes distintos', flush=True)
                 elif payload.get('kind') == 'quit_suppressed':
                     print('Prueba temporal: solicitud de cierre interceptada', flush=True)
                 elif payload.get('kind') == 'ready':
