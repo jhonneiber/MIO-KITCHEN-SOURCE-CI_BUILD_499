@@ -72,7 +72,7 @@ $connections = [Collections.Generic.HashSet[string]]::new()
 Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/MemoryProbe.cs')
 Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/WindowProbe.cs')
 $traceReported = $false
-$traceReportAt = [DateTime]::UtcNow.AddSeconds(32)
+$traceReportAt = [DateTime]::UtcNow.AddSeconds(45)
 $windowProbeDone = $false
 $observeAfter = [DateTime]::UtcNow.AddSeconds(35)
 $afterDismiss = $false
@@ -120,7 +120,7 @@ try {
                 $lines = @(Get-Content $traceOutput)
                 if ($lines.Count -eq 0) { Write-Output '::notice::La traza todavía no produjo resultados.' }
                 foreach ($traceLine in $lines) {
-                    if ($traceLine -match '^(Traza instalada|Traza no disponible:|Falló la instrumentación|Pila al crear diálogo:|Pila de red |Estado HTTP recibido:)') {
+                    if ($traceLine -match '^(Traza instalada|Traza no disponible:|Falló la instrumentación|Pila al crear diálogo:|Pila de red |Estado HTTP recibido:|Prueba temporal:)') {
                         Write-Output ('::notice::' + $traceLine)
                     }
                 }
@@ -149,7 +149,7 @@ try {
     if ($tracer -and -not $tracer.HasExited) { Stop-Process -Id $tracer.Id -Force -ErrorAction SilentlyContinue }
     if (Test-Path $traceOutput) {
         foreach ($traceLine in Get-Content $traceOutput) {
-            if ($traceLine -match '^(Traza instalada|Traza no disponible:|Falló la instrumentación|Pila al crear diálogo:|Pila de red |Estado HTTP recibido:)') {
+            if ($traceLine -match '^(Traza instalada|Traza no disponible:|Falló la instrumentación|Pila al crear diálogo:|Pila de red |Estado HTTP recibido:|Prueba temporal:)') {
                 Write-Output ('::notice::' + $traceLine)
                 $traceLine | Add-Content $report
             }

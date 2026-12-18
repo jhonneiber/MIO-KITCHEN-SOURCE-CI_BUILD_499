@@ -55,11 +55,20 @@ Process.attachModuleObserver({
         });
     }
 });
+// VM-only experiment: suppress a quit message after BFT creates an error dialog.
+// This does not patch the executable and does not assert the application is usable.
+let errorDialogSeen = false;
+const quit = Process.getModuleByName('user32.dll').getExportByName('PostQuitMessage');
+const originalQuit = new NativeFunction(quit, 'void', ['int']);
+Interceptor.replace(quit, new NativeCallback(function(code) {
+    if (errorDialogSeen) { send({kind:'quit_suppressed'}); return; }
+    originalQuit(code);
+}, 'void', ['int']));
 const createWindow = Process.getModuleByName('user32.dll').getExportByName('CreateWindowExW');
 Interceptor.attach(createWindow, {onEnter(args) {
     let name = '';
     try { name = args[1].readUtf16String() || ''; } catch (_) { return; }
-    if (name.toLowerCase() === 'tmessageform') send({kind:'dialog_stack', frames:frames(this.context)});
+    if (name.toLowerCase() === 'tmessageform') { errorDialogSeen = true; send({kind:'dialog_stack', frames:frames(this.context)}); }
 }});
 send({kind:'ready'});
 '''
@@ -79,6 +88,8 @@ def main():
                     print('Pila de red ' + payload.get('name', '') + ': ' + ' | '.join(payload.get('frames', [])), flush=True)
                 elif payload.get('kind') == 'http_status':
                     print('Estado HTTP recibido: ' + payload.get('status', ''), flush=True)
+                elif payload.get('kind') == 'quit_suppressed':
+                    print('Prueba temporal: solicitud de cierre interceptada', flush=True)
                 elif payload.get('kind') == 'ready':
                     print('Traza instalada', flush=True)
             elif message.get('type') == 'error':
