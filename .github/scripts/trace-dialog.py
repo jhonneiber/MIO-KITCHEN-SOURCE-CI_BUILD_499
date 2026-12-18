@@ -26,6 +26,18 @@ if (actualBytes === expectedBytes) {
 } else {
     send({kind:'candidate_mismatch'});
 }
+let exceptionsReported = 0;
+const raiseException = Process.getModuleByName('kernel32.dll').getExportByName('RaiseException');
+Interceptor.attach(raiseException, { onEnter(args) {
+    if (args[0].toUInt32() === 0x0eedfade && exceptionsReported++ < 5) {
+        send({kind:'delphi_exception', frames:frames(this.context)});
+    }
+}});
+const versionFunction = Process.getModuleByName('BestFlashTool.exe').base.add(0x912970);
+Interceptor.attach(versionFunction, {
+    onEnter(args) { send({kind:'function_entry'}); },
+    onLeave(retval) { send({kind:'function_return', value:retval.toUInt32() & 255}); }
+});
 const installed = {};
 function inspectSsl(module) {
     const name = module.name.toLowerCase();
@@ -71,15 +83,6 @@ Process.attachModuleObserver({
         });
     }
 });
-// VM-only experiment: suppress a quit message after BFT creates an error dialog.
-// This does not patch the executable and does not assert the application is usable.
-let errorDialogSeen = false;
-const quit = Process.getModuleByName('user32.dll').getExportByName('PostQuitMessage');
-const originalQuit = new NativeFunction(quit, 'void', ['int']);
-Interceptor.replace(quit, new NativeCallback(function(code) {
-    if (errorDialogSeen) { send({kind:'quit_suppressed'}); return; }
-    originalQuit(code);
-}, 'void', ['int']));
 const createWindow = Process.getModuleByName('user32.dll').getExportByName('CreateWindowExW');
 Interceptor.attach(createWindow, {onEnter(args) {
     let name = '';
@@ -110,6 +113,12 @@ def main():
                     print('Prueba candidato preparada', flush=True)
                 elif payload.get('kind') == 'candidate_mismatch':
                     print('Prueba candidato cancelada: bytes distintos', flush=True)
+                elif payload.get('kind') == 'delphi_exception':
+                    print('Excepción Delphi: ' + ' | '.join(payload.get('frames', [])), flush=True)
+                elif payload.get('kind') == 'function_entry':
+                    print('Prueba función de red: entrada', flush=True)
+                elif payload.get('kind') == 'function_return':
+                    print('Prueba función de red: retorno ' + str(payload.get('value')), flush=True)
                 elif payload.get('kind') == 'quit_suppressed':
                     print('Prueba temporal: solicitud de cierre interceptada', flush=True)
                 elif payload.get('kind') == 'ready':
