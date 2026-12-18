@@ -15,18 +15,15 @@ Interceptor.attach(createWindow, {
             return module ? module.name + '+' + addr.sub(module.base) : 'unmapped';
         });
         send({kind: 'dialog_stack', frames: frames});
-        const addresses = Thread.backtrace(this.context, Backtracer.ACCURATE).slice(0, 13);
-        addresses.forEach(function(addr) {
-            const mod = Process.findModuleByAddress(addr);
-            if (!mod || mod.name.toLowerCase() !== 'bestflashtool.exe') return;
-            try {
-                const bytes = new Uint8Array(addr.sub(40).readByteArray(64));
-                const code = Array.from(bytes).map(function(x) { return x.toString(16).padStart(2, '0'); }).join('');
-                send({kind: 'code', offset: addr.sub(mod.base).toString(), code: code});
-            } catch (_) {}
-        });
     }
 });
+rpc.exports = {
+    readcode(offset) {
+        const base = Process.getModuleByName('BestFlashTool.exe').base;
+        const bytes = new Uint8Array(base.add(offset).sub(48).readByteArray(96));
+        return Array.from(bytes).map(x => x.toString(16).padStart(2, '0')).join('');
+    }
+};
 send({kind: 'ready'});
 '''
 
@@ -49,9 +46,15 @@ def main():
                 print('Falló la instrumentación de diálogo', flush=True)
         script.on('message', on_message)
         script.load()
-        for _ in range(55):
+        for second in range(55):
             if session.is_detached:
                 break
+            if second == 12:
+                for offset in [0x2034a4, 0x2034d2, 0x2034ef, 0x20363b, 0x203807, 0x26b90b, 0x26b4e6, 0x26b4a1, 0x277811]:
+                    try:
+                        print('Codigo ' + hex(offset) + ': ' + script.exports_sync.readcode(offset), flush=True)
+                    except Exception:
+                        print('Codigo ' + hex(offset) + ': no disponible', flush=True)
             time.sleep(1)
         session.detach()
     except Exception as exc:
