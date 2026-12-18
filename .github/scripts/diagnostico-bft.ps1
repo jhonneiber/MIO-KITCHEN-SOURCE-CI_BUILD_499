@@ -72,7 +72,7 @@ $connections = [Collections.Generic.HashSet[string]]::new()
 Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/MemoryProbe.cs')
 Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/WindowProbe.cs')
 $traceReported = $false
-$traceReportAt = [DateTime]::UtcNow.AddSeconds(25)
+$traceReportAt = [DateTime]::UtcNow.AddSeconds(32)
 $windowProbeDone = $false
 $observeAfter = [DateTime]::UtcNow.AddSeconds(35)
 $afterDismiss = $false
