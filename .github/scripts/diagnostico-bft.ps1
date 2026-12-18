@@ -68,6 +68,11 @@ $process = [System.Diagnostics.Process]::new()
 $process.StartInfo = $start
 $connections = [Collections.Generic.HashSet[string]]::new()
 Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/MemoryProbe.cs')
+Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/WindowProbe.cs')
+$windowProbeDone = $false
+$observeAfter = [DateTime]::UtcNow.AddSeconds(35)
+$afterDismiss = $false
+$observeResultAt = [DateTime]::MaxValue
 $memoryScanDone = $false
 $scanAfter = [DateTime]::UtcNow.AddSeconds(15)
 try {
@@ -94,6 +99,16 @@ try {
                 Write-Output ('::notice::Referencias a la cadena en el código: ' + $refs.Count)
                 foreach ($reference in $refs) { Write-Output ('::notice::' + $reference); $reference | Add-Content $report }
             }
+        }
+        if (-not $windowProbeDone -and [DateTime]::UtcNow -ge $observeAfter) {
+            $windowProbeDone = $true
+            $windowFindings = @([WindowProbe]::Inspect($process.Id, $true))
+            foreach ($finding in $windowFindings) { Write-Output ('::notice::Antes de cerrar el error: ' + $finding); $finding | Add-Content $report }
+            if ($windowFindings -contains 'Pulsación OK enviada.') { $observeResultAt = [DateTime]::UtcNow.AddSeconds(5) }
+        }
+        if ($windowProbeDone -and -not $afterDismiss -and [DateTime]::UtcNow -ge $observeResultAt) {
+            $afterDismiss = $true
+            foreach ($finding in @([WindowProbe]::Inspect($process.Id, $false))) { Write-Output ('::notice::Después de cerrar el error: ' + $finding); $finding | Add-Content $report }
         }
         Start-Sleep -Milliseconds 500
         $process.Refresh()
