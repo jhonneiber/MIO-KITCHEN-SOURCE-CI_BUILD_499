@@ -76,6 +76,7 @@ try {
     'Conexiones TCP remotas observadas (dirección:puerto y estado):' | Add-Content $report
     if ($connections.Count -eq 0) { 'Ninguna observada; esto no demuestra que no haya intentos o tráfico UDP.' | Add-Content $report }
     else { $connections | Sort-Object | Add-Content $report }
+    Write-Output ('::notice::Diagnóstico completado. Conexiones TCP remotas observadas: ' + $connections.Count)
 } finally {
     if ($process.Id -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
     $process.Dispose()
