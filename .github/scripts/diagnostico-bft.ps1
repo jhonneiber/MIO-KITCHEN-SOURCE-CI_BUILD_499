@@ -1,0 +1,79 @@
+$ErrorActionPreference = 'Stop'
+$report = Join-Path $env:GITHUB_WORKSPACE 'diagnostico-bft.txt'
+$work = Join-Path $env:RUNNER_TEMP 'bft-diagnostico'
+$raw = Join-Path $work 'extraido'
+$app = Join-Path $work 'app'
+New-Item -ItemType Directory -Path $raw, $app -Force | Out-Null
+$installer = Join-Path $env:GITHUB_WORKSPACE 'Bft 1.7 Setup.exe'
+$expected = '5f5cd5c3f88a17190a227178b4a07bce5f5cd6288ec7b3257568908a81164b37'
+$actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash.ToLowerInvariant()
+if ($actual -ne $expected) { throw 'El hash del instalador no coincide; análisis cancelado.' }
+"Instalador SHA256: $actual" | Set-Content -Path $report -Encoding utf8
+$sevenzip = (Get-Command 7z.exe -ErrorAction Stop).Source
+& $sevenzip x -y "-o$raw" $installer | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "No se pudo extraer el instalador (7z: $LASTEXITCODE)." }
+
+# Installer payload names are Base64-encoded UTF-16LE. Only copy decoded,
+# ordinary filenames and directory names, not paths or executables from scripts.
+Get-ChildItem -LiteralPath $raw -File -Recurse | ForEach-Object {
+    $relative = $_.FullName.Substring($raw.Length).TrimStart('\', '/')
+    $parts = $relative -split '[\\/]'
+    $decoded = @()
+    foreach ($part in $parts) {
+        try { $name = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($part)).TrimEnd([char]0) }
+        catch { $name = $part }
+        if ($name -notmatch '^[A-Za-z0-9_. -]+$' -or $name -in @('.', '..')) {
+            throw "Nombre extraído no admitido: $part"
+        }
+        $decoded += $name
+    }
+    $destination = $app
+    foreach ($part in $decoded) { $destination = Join-Path $destination $part }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+    Copy-Item -LiteralPath $_.FullName -Destination $destination
+}
+$exe = Join-Path $app 'BestFlashTool.exe'
+if (-not (Test-Path -LiteralPath $exe)) { throw 'No se encontró BestFlashTool.exe en el paquete.' }
+$exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+if ($exeHash -ne '7766489bd85d793d00c94cfbb74d916d6d4c09b86185bbe9f037972a3e09af03') {
+    throw 'El hash de BestFlashTool.exe no coincide; análisis cancelado.'
+}
+"Aplicación SHA256: $exeHash" | Add-Content $report
+'Observación: ejecución sin dispositivos conectados; los resultados no prueban flasheo ni seguridad.' | Add-Content $report
+
+# The target is untrusted. It is run only on GitHub's disposable hosted runner;
+# strip CI-specific environment variables before starting it. No secrets are used.
+$start = [System.Diagnostics.ProcessStartInfo]::new()
+$start.FileName = $exe
+$start.WorkingDirectory = $app
+$start.UseShellExecute = $false
+foreach ($key in @($start.EnvironmentVariables.Keys)) {
+    if ($key -match '^(GITHUB_|RUNNER_|ACTIONS_|CI$|GH_)') { $start.EnvironmentVariables.Remove($key) }
+}
+$process = [System.Diagnostics.Process]::new()
+$process.StartInfo = $start
+$connections = [Collections.Generic.HashSet[string]]::new()
+try {
+    if (-not $process.Start()) { throw 'No se pudo iniciar el proceso.' }
+    "PID de diagnóstico: $($process.Id)" | Add-Content $report
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    while ([DateTime]::UtcNow -lt $deadline -and -not $process.HasExited) {
+        $pidText = [string]$process.Id
+        foreach ($line in (& netstat.exe -ano -p tcp)) {
+            $columns = ($line.Trim() -split '\s+')
+            if ($columns.Count -ge 5 -and $columns[0] -eq 'TCP' -and $columns[-1] -eq $pidText) {
+                [void]$connections.Add("$($columns[2]) $($columns[3])")
+            }
+        }
+        Start-Sleep -Milliseconds 500
+        $process.Refresh()
+    }
+    if ($process.HasExited) { "El proceso terminó con código: $($process.ExitCode)" | Add-Content $report }
+    else { 'El proceso seguía abierto al finalizar el periodo de observación.' | Add-Content $report }
+    'Conexiones TCP remotas observadas (dirección:puerto y estado):' | Add-Content $report
+    if ($connections.Count -eq 0) { 'Ninguna observada; esto no demuestra que no haya intentos o tráfico UDP.' | Add-Content $report }
+    else { $connections | Sort-Object | Add-Content $report }
+} finally {
+    if ($process.Id -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+    $process.Dispose()
+}

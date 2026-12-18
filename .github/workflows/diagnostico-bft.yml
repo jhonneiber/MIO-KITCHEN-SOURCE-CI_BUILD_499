@@ -1,0 +1,31 @@
+name: Diagnóstico aislado de BFT
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - arena/a0a35e99-mio-kitchen-source-ci-build-49
+
+# Public repository; no write token or user-provided secrets are needed.
+permissions:
+  contents: read
+
+jobs:
+  diagnostico:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspeccionar arranque en una máquina temporal
+        shell: pwsh
+        run: ./.github/scripts/diagnostico-bft.ps1
+      - name: Guardar informe
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostico-bft
+          path: diagnostico-bft.txt
+          if-no-files-found: warn
+          retention-days: 3
