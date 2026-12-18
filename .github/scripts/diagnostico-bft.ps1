@@ -67,6 +67,9 @@ foreach ($key in @($start.EnvironmentVariables.Keys)) {
 $process = [System.Diagnostics.Process]::new()
 $process.StartInfo = $start
 $connections = [Collections.Generic.HashSet[string]]::new()
+Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/MemoryProbe.cs')
+$memoryScanDone = $false
+$scanAfter = [DateTime]::UtcNow.AddSeconds(15)
 try {
     if (-not $process.Start()) { throw 'No se pudo iniciar el proceso.' }
     "PID de diagnóstico: $($process.Id)" | Add-Content $report
@@ -78,6 +81,12 @@ try {
             if ($columns.Count -ge 5 -and $columns[0] -eq 'TCP' -and $columns[-1] -eq $pidText -and $columns[3] -ne 'LISTENING') {
                 [void]$connections.Add("$($columns[2]) $($columns[3])")
             }
+        }
+        if (-not $memoryScanDone -and [DateTime]::UtcNow -ge $scanAfter) {
+            $memoryScanDone = $true
+            $hits = @([MemoryProbe]::Find($process.Id))
+            Write-Output ('::notice::Coincidencias del mensaje en memoria: ' + $hits.Count)
+            foreach ($hit in $hits) { Write-Output ('::notice::' + $hit); $hit | Add-Content $report }
         }
         Start-Sleep -Milliseconds 500
         $process.Refresh()
