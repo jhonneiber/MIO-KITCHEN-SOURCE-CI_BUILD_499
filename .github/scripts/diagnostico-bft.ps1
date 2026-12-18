@@ -114,7 +114,7 @@ try {
                 $lines = @(Get-Content $traceOutput)
                 if ($lines.Count -eq 0) { Write-Output '::notice::La traza todavía no produjo resultados.' }
                 foreach ($traceLine in $lines) {
-                    if ($traceLine -match '^(Traza instalada|Traza no disponible:|Falló la instrumentación|Pila al crear diálogo:)') {
+                    if ($traceLine -match '^(Traza instalada|Traza no disponible:|Falló la instrumentación|Pila al crear diálogo:|Codigo )') {
                         Write-Output ('::notice::' + $traceLine)
                     }
                 }
@@ -143,7 +143,7 @@ try {
     if ($tracer -and -not $tracer.HasExited) { Stop-Process -Id $tracer.Id -Force -ErrorAction SilentlyContinue }
     if (Test-Path $traceOutput) {
         foreach ($traceLine in Get-Content $traceOutput) {
-            if ($traceLine -match '^(Traza instalada|Traza no disponible:|Falló la instrumentación|Pila al crear diálogo:)') {
+            if ($traceLine -match '^(Traza instalada|Traza no disponible:|Falló la instrumentación|Pila al crear diálogo:|Codigo )') {
                 Write-Output ('::notice::' + $traceLine)
                 $traceLine | Add-Content $report
             }
