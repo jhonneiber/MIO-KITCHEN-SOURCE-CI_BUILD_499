@@ -17,6 +17,8 @@ if ($LASTEXITCODE -ne 0) { throw "No se pudo extraer el instalador (7z: $LASTEXI
 # Installer payload names are Base64-encoded UTF-16LE. Only copy decoded,
 # ordinary filenames and directory names, not paths or executables from scripts.
 Get-ChildItem -LiteralPath $raw -File -Recurse | ForEach-Object {
+    # 7-Zip may map the dummy empty-directory marker to a special character on Windows.
+    if ($_.Length -eq 0 -and $_.Name.EndsWith('empty.empty')) { return }
     $relative = $_.FullName.Substring($raw.Length).TrimStart('\', '/')
     $parts = $relative -split '[\\/]'
     $decoded = @()
