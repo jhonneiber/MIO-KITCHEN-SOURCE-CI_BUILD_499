@@ -100,6 +100,12 @@ try {
             $hits = @([MemoryProbe]::Find($process.Id))
             Write-Output ('::notice::Coincidencias del mensaje en memoria: ' + $hits.Count)
             foreach ($hit in $hits) { Write-Output ('::notice::' + $hit); $hit | Add-Content $report }
+            # Read only short instruction windows at previously observed network stack frames.
+            foreach ($offset in @(0xcf62c, 0x9016a6, 0x913a02, 0x56398e, 0x563875)) {
+                $code = [MemoryProbe]::ReadCode($process.Id, [uint32](0x400000 + $offset))
+                Write-Output ('::notice::Código red +0x{0:X}: {1}' -f $offset, $code)
+            }
+
             $imageHit = $hits | Where-Object { $_ -match 'UTF16: dirección 0x([0-9A-F]+), región 0x[0-9A-F]+, tipo 0x1000000' } | Select-Object -First 1
             if ($imageHit -and $imageHit -match 'dirección 0x([0-9A-F]+)') {
                 $target = [Convert]::ToUInt32($Matches[1], 16)

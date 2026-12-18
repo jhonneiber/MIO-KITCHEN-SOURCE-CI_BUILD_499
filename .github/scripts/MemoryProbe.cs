@@ -76,4 +76,14 @@ public static class MemoryProbe {
         } finally { CloseHandle(h); }
     }
 
+    public static string ReadCode(int pid, uint address) {
+        IntPtr h = OpenProcess(0x0410, false, pid);
+        if (h == IntPtr.Zero) throw new Exception("No se pudo abrir la memoria: " + Marshal.GetLastWin32Error());
+        try {
+            var data = new byte[128]; UIntPtr read;
+            if (!ReadProcessMemory(h, new IntPtr(address - 64), data, (UIntPtr)data.Length, out read) || read.ToUInt64() != (ulong)data.Length) return "no disponible";
+            return BitConverter.ToString(data).Replace("-", "");
+        } finally { CloseHandle(h); }
+    }
+
 }
