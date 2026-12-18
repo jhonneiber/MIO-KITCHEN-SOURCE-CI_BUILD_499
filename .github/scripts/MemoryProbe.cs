@@ -54,4 +54,26 @@ public static class MemoryProbe {
             return found.ToArray();
         } finally { CloseHandle(h); }
     }
+    public static string[] FindReferences(int pid, uint target) {
+        IntPtr h = OpenProcess(0x0410, false, pid);
+        if (h == IntPtr.Zero) throw new Exception("No se pudo abrir la memoria: " + Marshal.GetLastWin32Error());
+        var refs = new List<string>();
+        try {
+            // The original x86 image code range; only report small byte windows around
+            // references to the exact message, never other memory or user data.
+            for (long addr = 0x401000; addr < 0xd4c000 && refs.Count < 30; addr += 4096) {
+                var data = new byte[4096]; UIntPtr read;
+                if (!ReadProcessMemory(h, new IntPtr(addr), data, (UIntPtr)data.Length, out read)) continue;
+                int count = (int)read.ToUInt64();
+                for (int i = 16; i + 20 < count && refs.Count < 30; i++) {
+                    uint value = BitConverter.ToUInt32(data, i);
+                    if (value < target - 16 || value > target + 2) continue;
+                    refs.Add(String.Format("Referencia 0x{0:X} a 0x{1:X}; bytes {2}", addr + i, value,
+                        BitConverter.ToString(data, i - 16, 36)));
+                }
+            }
+            return refs.ToArray();
+        } finally { CloseHandle(h); }
+    }
+
 }

@@ -87,6 +87,13 @@ try {
             $hits = @([MemoryProbe]::Find($process.Id))
             Write-Output ('::notice::Coincidencias del mensaje en memoria: ' + $hits.Count)
             foreach ($hit in $hits) { Write-Output ('::notice::' + $hit); $hit | Add-Content $report }
+            $imageHit = $hits | Where-Object { $_ -match 'UTF16: dirección 0x([0-9A-F]+), región 0x[0-9A-F]+, tipo 0x1000000' } | Select-Object -First 1
+            if ($imageHit -and $imageHit -match 'dirección 0x([0-9A-F]+)') {
+                $target = [Convert]::ToUInt32($Matches[1], 16)
+                $refs = @([MemoryProbe]::FindReferences($process.Id, $target))
+                Write-Output ('::notice::Referencias a la cadena en el código: ' + $refs.Count)
+                foreach ($reference in $refs) { Write-Output ('::notice::' + $reference); $reference | Add-Content $report }
+            }
         }
         Start-Sleep -Milliseconds 500
         $process.Refresh()
