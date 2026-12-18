@@ -72,9 +72,9 @@ $connections = [Collections.Generic.HashSet[string]]::new()
 Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/MemoryProbe.cs')
 Add-Type -Path (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/WindowProbe.cs')
 $traceReported = $false
-$traceReportAt = [DateTime]::UtcNow.AddSeconds(30)
+$traceReportAt = [DateTime]::UtcNow.AddSeconds(50)
 $windowProbeDone = $false
-$observeAfter = [DateTime]::UtcNow.AddSeconds(35)
+$observeAfter = [DateTime]::UtcNow.AddSeconds(55)
 $afterDismiss = $false
 $observeResultAt = [DateTime]::MaxValue
 $memoryScanDone = $false
@@ -86,7 +86,7 @@ try {
     $traceError = Join-Path $work 'trace-error.txt'
     $traceScript = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/trace-dialog.py'
     $tracer = Start-Process -FilePath 'py' -ArgumentList @('-3', ('"' + $traceScript + '"'), "$($process.Id)") -PassThru -RedirectStandardOutput $traceOutput -RedirectStandardError $traceError -WindowStyle Hidden
-    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    $deadline = [DateTime]::UtcNow.AddSeconds(80)
     while ([DateTime]::UtcNow -lt $deadline -and -not $process.HasExited) {
         $pidText = [string]$process.Id
         foreach ($line in (& netstat.exe -ano -p tcp)) {

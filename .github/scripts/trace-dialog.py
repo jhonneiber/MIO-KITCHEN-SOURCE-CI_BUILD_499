@@ -127,7 +127,7 @@ def main():
                 print('Falló la instrumentación de diálogo', flush=True)
         script.on('message', on_message)
         script.load()
-        for _ in range(55):
+        for _ in range(75):
             if session.is_detached:
                 break
             time.sleep(1)
